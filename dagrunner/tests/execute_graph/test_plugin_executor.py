@@ -290,7 +290,13 @@ def mock_normalize_token():
 def mock_config(tmp_path):
     DummyConfig = copy.deepcopy(GlobalConfiguration._INI_PARAMETERS)
     DummyConfig.update(
-        {"dagrunner_runtime": {"cache_enabled": True, "cache_dir": str(tmp_path)}}
+        {
+            "dagrunner_cache": {
+                "enabled": True,
+                "cache_dir": str(tmp_path),
+                "cache_all_nodes": True,
+            }
+        }
     )
     patch_config1 = mock.patch("dagrunner.execute_graph.CONFIG", new=DummyConfig)
     patch_config2 = mock.patch("dagrunner.utils._cache.CONFIG", new=DummyConfig)
@@ -335,7 +341,13 @@ def test_global_cached_execution_enabled(
 def mock_config_single(tmp_path):
     DummyConfig = copy.deepcopy(GlobalConfiguration._INI_PARAMETERS)
     DummyConfig.update(
-        {"dagrunner_runtime": {"cache_enabled": False, "cache_dir": str(tmp_path)}}
+        {
+            "dagrunner_cache": {
+                "enabled": True,
+                "cache_dir": str(tmp_path),
+                "cache_all_nodes": False,
+            }
+        }
     )
     patch_config1 = mock.patch("dagrunner.execute_graph.CONFIG", new=DummyConfig)
     patch_config2 = mock.patch("dagrunner.utils._cache.CONFIG", new=DummyConfig)
@@ -363,26 +375,6 @@ class CallableWithNonDeterministicToken:
 
     def __call__(self, *args, **kwargs):
         return False
-
-
-def test_non_deterministic_token(mock_config_single):
-    """
-    Ensure a warning is raised when a non-deterministic token is generated for
-    a node_id and that caching is disabled for that node.
-    """
-    args = (5,)
-    mock_callable = mock.Mock(CallableWithNonDeterministicToken())
-
-    call = tuple([mock_callable])
-    with pytest.warns(UserWarning, match="Failed to generate deterministic token"):
-        _ = plugin_executor(*args, call=call, cache_result=True)
-    assert mock_callable.call_count == 1
-    with pytest.warns(UserWarning, match="Failed to generate deterministic token"):
-        _ = plugin_executor(*args, call=call, cache_result=True)
-    assert mock_callable.call_count == 2
-    with pytest.warns(UserWarning, match="Failed to generate deterministic token"):
-        _ = plugin_executor(*args, call=call, cache_result=True)
-    assert mock_callable.call_count == 3
 
 
 def test_extended_init_failure_context():

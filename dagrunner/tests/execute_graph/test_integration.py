@@ -16,6 +16,7 @@ from dagrunner.events import SKIP_EVENT
 from dagrunner.execute_graph import ExecuteGraph
 from dagrunner.plugin_framework import Input, Plugin, SaveJson
 from dagrunner.utils._cache import _PickleCache
+from dagrunner.utils.networkx import partition_graph_by_target
 
 HOUR = 3600
 MINUTE = 60
@@ -57,13 +58,13 @@ class Node:
 
 
 @pytest.fixture()
-def graph(tmp_path_factory):
+def graph(tmp_path):
     leadtimes = tuple(range(0, HOUR * 2, HOUR))
 
     SETTINGS = {}
     EDGES = []
     output_files = []
-    tmp_dir = tmp_path_factory.mktemp("dagrunner_test")
+    tmp_dir = tmp_path
 
     for leadtime in leadtimes:
         # node1 -> node2
@@ -227,10 +228,10 @@ def test_override_node_property_with_setting(graph_input, capsys):
 
 
 @pytest.fixture
-def mock_config():
+def mock_config(tmp_path):
     DummyConfig = GlobalConfiguration._INI_PARAMETERS.copy()
     DummyConfig.update(
-        {"dagrunner_runtime": {"cache_enabled": True, "cache_dir": "/dummy_path"}}
+        {"dagrunner_cache": {"enabled": True, "cache_dir": str(tmp_path)}}
     )
     patch_config1 = mock.patch("dagrunner.execute_graph.CONFIG", new=DummyConfig)
     patch_config2 = mock.patch("dagrunner.utils._cache.CONFIG", new=DummyConfig)
@@ -351,3 +352,110 @@ def test_cache_uitilisation_all(mock_config, edges, exists, mtime, expected_run_
         )
         == expected_run_nodes
     )
+
+
+@dataclass(order=True, eq=True, frozen=True)
+class NodeL:
+    d: str = None  # noqa: E740
+    l: int = None  # noqa: E741
+    s: int = None  # noqa: E741
+
+    def __str__(self):
+        return f"D:{self.d}_L:{self.l}_S:{self.s}"
+
+
+@pytest.fixture
+def graph2subset():
+    """
+    A1 -> B1 -> C1
+
+    A2 -> B2 -> C2
+
+    B1 -> E2
+    B2 -> E2
+    D2 -> E2 -> F2
+
+    """
+
+    graph = nx.DiGraph()
+    # A1 -> B1 -> C1
+    a1 = NodeL("a", 1, 1)
+    b1 = NodeL("a", 1, 2)
+    c1 = NodeL("a", 1, 3)
+    graph.add_edge(a1, b1)
+    graph.add_edge(b1, c1)
+
+    # A2 -> B2 -> C2
+    a2 = NodeL("a", 2, 1)
+    b2 = NodeL("a", 2, 2)
+    c2 = NodeL("a", 2, 3)
+    graph.add_edge(a2, b2)
+    graph.add_edge(b2, c2)
+
+    # D2 -> E2 -> F2
+    d2 = NodeL("d", 2, 1)
+    e2 = NodeL("e", 2, 2)
+    f2 = NodeL("f", 2, 3)
+    graph.add_edge(d2, e2)
+    graph.add_edge(e2, f2)
+
+    # B1 -> E2
+    graph.add_edge(b1, e2)
+
+    # B2 -> E2
+    graph.add_edge(b2, e2)
+
+    return graph
+
+
+def test_execute_subset_with_overlap(mock_config, graph2subset):
+    """
+    Test execution of a subset of the graph with overlapping dependencies.
+    Those that we specifically configure to cache their results should not be
+    re-executed when executing subsequent subgraphs.
+    """
+
+    # add a mock callable to node "call" attribute so we can track how many
+    # times a node is executed, thereby deduce proper functioning of cache
+    import unittest.mock as mock
+
+    for node in graph2subset.nodes:
+        graph2subset.nodes[node]["call"] = (mock.Mock(return_value=node),)
+
+    subgraphs, decouple_lookup = partition_graph_by_target(
+        graph2subset, decouple_properties="l"
+    )
+
+    # set cache_result=True on nodes that decouple_lookup identify as being what
+    # links the subgraphs together
+    for subgraph_target, subgraph_dependents in decouple_lookup.items():
+        if subgraph_dependents:
+            for (
+                dependent_subgraph_target,
+                dependent_subgraph_nodes,
+            ) in subgraph_dependents.items():
+                for node in dependent_subgraph_nodes:
+                    subgraphs[dependent_subgraph_target].nodes[node]["cache_result"] = (
+                        True
+                    )
+
+    # execute the first two subgraphs (subgraph3 is dependent on subgraph1)
+    for subgraph_target, subgraph in subgraphs.items():
+        # execute subgraph
+        _ = ExecuteGraph(subgraph, scheduler="single-threaded", verbose=True)()
+
+        # # let's verify whether any nodes need to be clobbered before proceeding
+        # clobber_graph = _handle_clobber(subgraph.copy())
+
+        # get set of nodes that are executed by dependent other subgraphs and
+        # configure them to cache their results when executed in subsequent subgraphs
+        dependent_nodes = set()
+        if decouple_lookup[subgraph_target]:
+            # flattened set of nodes that are dependent on this subgraph
+            for nodes in decouple_lookup[subgraph_target].values():
+                dependent_nodes.update(nodes)
+        for node in subgraph.nodes:
+            if node in dependent_nodes:
+                assert not subgraph.nodes[node]["call"][0].called
+            else:
+                assert subgraph.nodes[node]["call"][0].called

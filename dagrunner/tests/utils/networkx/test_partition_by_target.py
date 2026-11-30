@@ -86,7 +86,7 @@ def test_default_targets(graph):
     assert decouple_lookup == {
         c1: None,
         c2: None,
-        f2: {b1: (c1,)},
+        f2: {c1: (b1,)},
     }
 
 
@@ -97,7 +97,10 @@ def test_multiple_suppliers():
 
     _, decouple_lookup = partition_graph_by_target(graph, decouple_properties="l")
 
-    assert decouple_lookup[consumer] == {shared: (target_a, target_b)}
+    assert decouple_lookup[consumer] == {
+        target_a: (shared,),
+        target_b: (shared,),
+    }
 
 
 def test_unowned_boundary_node():

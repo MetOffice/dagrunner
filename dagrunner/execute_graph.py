@@ -120,8 +120,8 @@ def plugin_executor(
     - `cache_result`: A boolean indicating whether to cache the results of the node being
       executed.  If set to `True`, the results will be cached and reused for subsequent
       executions of the same node with the same arguments.  Note that caching can be
-      enabled or disabled globally via the `dagrunner_runtime.cache_enabled` configuration.
-      The cache location is determined by the `dagrunner_runtime.cache_dir` configuration.
+      enabled or disabled globally via the `dagrunner_cache.enabled` configuration.
+      The cache location is determined by the `dagrunner_cache.cache_dir` configuration.
       The default cache location is the system temporary directory.  The cache is implemented
       using the `pickle` module.
     - `**node_properties`: Node properties.  These will be passed to 'node-aware'
@@ -136,9 +136,12 @@ def plugin_executor(
     if CONFIG["dagrunner_logging"].pop("enabled", False) is True:
         logger.client_attach_socket_handler(**CONFIG["dagrunner_logging"])
 
-    pcache = not dry_run and (
-        cache_result or bool(CONFIG["dagrunner_runtime"].get("cache_enabled", False))
+    cache_config = CONFIG["dagrunner_cache"]
+    pcache = not dry_run and bool(cache_config.get("enabled", False))
+    pcache_save = pcache and (
+        cache_result or cache_config.get("cache_all_nodes", False)
     )
+
     if pcache:
         pcache = _PickleCache(node_id, verbose=verbose)
         if pcache.cache_available:
@@ -280,7 +283,7 @@ def plugin_executor(
             # fallback
             print(f"result: {res}")
 
-    if pcache:
+    if pcache_save:
         pcache.dump(res)
     return res
 
@@ -446,6 +449,7 @@ class ExecuteGraph:
             args = [tokenize(arg) for arg in self._nxgraph.predecessors(node_id)]
             exec_graph[key] = (apply, executor, args, properties | {"node_id": node_id})
 
+        if bool(CONFIG["dagrunner_cache"].get("enabled", False)):
             _handle_clobber(exec_graph, verbose=verbose)
         return exec_graph
 

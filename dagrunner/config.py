@@ -48,17 +48,20 @@ class GlobalConfiguration(object, metaclass=Singleton):
 
 
         [dagrunner_cache]
+        # Enabled flag for caching, should be set to True or False (default is False).
+        enabled
 
-        # Cache node execution results: all nodes 'all', nodes explicitly marked for caching 'explicit', or none 'none' (default is explicit).
-        policy
+        # Cache all node execution, useful for debugging.
+        # Should be set to True or False (default is False).
+        cache_all_nodes
 
         # Record graph execution state in the case of failure to allow resuming
         # Valid values are True or False (default is True, but currently only applicable for the 'multiprocessing' scheduler).
-        checkpoint
+        checkpoint_on_failure
 
         # Directory for cached results (default is $TMPDIR).
         # It is suggested that you configure the cache directory so that you manage the lifecycle of cached results and ensure proper isolation.
-        dir
+        cache_dir
 
 
         [dagrunner_logging]
@@ -75,7 +78,7 @@ class GlobalConfiguration(object, metaclass=Singleton):
         # Name of the logger to attach the socket handler to (root if not specified).
         name
 
-    """
+    """  # noqa: E501
 
     # Variables defaults should not be defined.  We need to distinguish between
     # specified vs unspecified by the user.
@@ -98,9 +101,9 @@ class GlobalConfiguration(object, metaclass=Singleton):
         },
         "dagrunner_cache": {
             "enabled": None,
-            "policy": None,
-            "checkpoint": None,
-            "dir": None,
+            "cache_all_nodes": None,
+            "checkpoint_on_failure": None,
+            "cache_dir": None,
         },
     }
 

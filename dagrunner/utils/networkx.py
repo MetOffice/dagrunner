@@ -114,7 +114,10 @@ def partition_graph_by_target(
     decouple_properties: Union[str, Iterable[str]] = None,
 ) -> tuple[
     dict[Hashable, nx.DiGraph],
-    dict[Hashable, Union[dict[Hashable, tuple[Hashable, ...]], None]],
+    dict[
+        Hashable,
+        Union[dict[Hashable, tuple[Hashable, ...]], None],
+    ],
 ]:
     """
     Partition a DAG by matching targets and property-based dependency boundaries.
@@ -129,9 +132,10 @@ def partition_graph_by_target(
         Two dictionaries keyed by target node: ancestor subgraph copies and a
         decoupled-node lookup. Each subgraph contains all ancestors of its target,
         including the segments upstream of property-based boundaries. The lookup maps
-        each target to None or to a dictionary of its decoupled (upstream boundary)
-        nodes, each mapped to the tuple of other targets whose subgraphs supply it,
-        i.e. those that must complete first. Both are in graph iteration order.
+        each target to None or to a dictionary of supplier targets mapped to their
+        decoupled (upstream boundary) nodes, i.e. those that must complete first.
+        Each supplier maps to a tuple of boundary nodes. Both dictionaries are in
+        graph iteration order.
         Graph, node and edge attributes are preserved with NetworkX shallow-copy
         semantics; the input graph is not modified.
 
@@ -189,7 +193,7 @@ def partition_graph_by_target(
     execution_order.add_nodes_from(targets)
     for target, nodes in partition_nodes.items():
         subgraph = graph.subgraph(nodes).copy()
-        suppliers_by_node = {}
+        boundary_nodes_by_supplier = {}
         for source, destination in boundary_edges:
             if destination not in nodes:
                 continue
@@ -197,16 +201,17 @@ def partition_graph_by_target(
             if not suppliers:
                 raise ValueError(f"Boundary node {source!r} has no supplying target.")
             external = [supplier for supplier in suppliers if supplier != target]
-            if external:
-                suppliers_by_node.setdefault(source, {}).update(dict.fromkeys(external))
+            for supplier in external:
+                boundary_nodes_by_supplier.setdefault(supplier, {}).setdefault(
+                    source, None
+                )
         subgraphs[target] = subgraph
         decoupled_nodes[target] = {
-            node: tuple(suppliers) for node, suppliers in suppliers_by_node.items()
+            supplier: tuple(node_map)
+            for supplier, node_map in boundary_nodes_by_supplier.items()
         } or None
         execution_order.add_edges_from(
-            (supplier, target)
-            for suppliers in suppliers_by_node.values()
-            for supplier in suppliers
+            (supplier, target) for supplier in boundary_nodes_by_supplier
         )
     if not nx.is_directed_acyclic_graph(execution_order):
         raise ValueError("Subgraph dependencies are cyclic.")

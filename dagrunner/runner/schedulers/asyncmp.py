@@ -186,7 +186,7 @@ class AsyncMP:
         self._pool.join()
 
         if self._failures_found and cache.CONFIG["dagrunner_cache"].get(
-            "checkpoint", None
+            "checkpoint_on_failure", None
         ):
             # dumpy all results we have to disk so as to support execution retry
             for node_id, result in self._results.items():
