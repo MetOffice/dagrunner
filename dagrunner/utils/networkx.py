@@ -126,12 +126,12 @@ def partition_graph_by_target(
       contains all ancestors of its target.
 
     Returns:
-        Two dictionaries keyed by target node: independent subgraph copies and a
-        decoupled-node lookup. Each subgraph retains incoming boundary edges and their
-        upstream nodes, but does not traverse beyond those boundaries. The lookup maps
+        Two dictionaries keyed by target node: ancestor subgraph copies and a
+        decoupled-node lookup. Each subgraph contains all ancestors of its target,
+        including the segments upstream of property-based boundaries. The lookup maps
         each target to None or to a dictionary of its decoupled (upstream boundary)
         nodes, each mapped to the tuple of other targets whose subgraphs supply it,
-        i.e. those that must complete first.  Both are in graph iteration order.
+        i.e. those that must complete first. Both are in graph iteration order.
         Graph, node and edge attributes are preserved with NetworkX shallow-copy
         semantics; the input graph is not modified.
 
@@ -173,10 +173,13 @@ def partition_graph_by_target(
     decoupled = graph.copy()
     decoupled.remove_edges_from(boundary_edges)
     partition_nodes = {
+        target: nx.ancestors(graph, target) | {target} for target in targets
+    }
+    supplier_nodes = {
         target: nx.ancestors(decoupled, target) | {target} for target in targets
     }
     owners = {}
-    for target, nodes in partition_nodes.items():
+    for target, nodes in supplier_nodes.items():
         for node in nodes:
             owners.setdefault(node, []).append(target)
 
@@ -185,7 +188,7 @@ def partition_graph_by_target(
     execution_order = nx.DiGraph()
     execution_order.add_nodes_from(targets)
     for target, nodes in partition_nodes.items():
-        subgraph = decoupled.subgraph(nodes).copy()
+        subgraph = graph.subgraph(nodes).copy()
         suppliers_by_node = {}
         for source, destination in boundary_edges:
             if destination not in nodes:
@@ -193,8 +196,6 @@ def partition_graph_by_target(
             suppliers = owners.get(source)
             if not suppliers:
                 raise ValueError(f"Boundary node {source!r} has no supplying target.")
-            subgraph.add_node(source, **graph.nodes[source])
-            subgraph.add_edge(source, destination, **graph.edges[source, destination])
             external = [supplier for supplier in suppliers if supplier != target]
             if external:
                 suppliers_by_node.setdefault(source, {}).update(dict.fromkeys(external))

@@ -27,10 +27,9 @@ def graph():
 
     A2 -> B2 -> C2
 
-    D2 -> E2 -> F2
     B1 -> E2
     B2 -> E2
-
+    D2 -> E2 -> F2
 
     """
 
@@ -81,6 +80,7 @@ def test_default_targets(graph):
         (e2, f2),
         (a2, b2),
         (b2, e2),
+        (a1, b1),
         (b1, e2),
     }
     assert decouple_lookup == {

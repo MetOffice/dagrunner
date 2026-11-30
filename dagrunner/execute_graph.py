@@ -11,7 +11,7 @@ from functools import partial, wraps
 
 import dask
 import networkx as nx
-from dask.tokenize import TokenizationError, tokenize
+from dask.tokenize import tokenize
 from dask.utils import apply
 
 from dagrunner.config import CONFIG
@@ -140,28 +140,9 @@ def plugin_executor(
         cache_result or bool(CONFIG["dagrunner_runtime"].get("cache_enabled", False))
     )
     if pcache:
-        try:
-            token = tokenize(
-                args,
-                call,
-                common_kwargs,
-                node_properties,
-                node_id,
-                ensure_deterministic=True,
-            )
-            node_id_token = f"{token}_{node_id}"
-        except TokenizationError:
-            pcache = False
-            warnings.warn(
-                "Failed to generate deterministic token for node_id "
-                f"'{node_id}', caching will be disabled for this node.  "
-                "This may be due to non-deterministic arguments or callables "
-                f"being passed to the plugin_executor."
-            )
-        else:
-            pcache = _PickleCache(node_id_token, verbose=verbose)
-            if pcache.cache_available:
-                return pcache.load()
+        pcache = _PickleCache(node_id, verbose=verbose)
+        if pcache.cache_available:
+            return pcache.load()
 
     if common_kwargs is None:
         common_kwargs = {}
@@ -465,7 +446,6 @@ class ExecuteGraph:
             args = [tokenize(arg) for arg in self._nxgraph.predecessors(node_id)]
             exec_graph[key] = (apply, executor, args, properties | {"node_id": node_id})
 
-        if bool(CONFIG["dagrunner_runtime"].get("cache_enabled", False)):
             _handle_clobber(exec_graph, verbose=verbose)
         return exec_graph
 
