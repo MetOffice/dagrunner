@@ -441,6 +441,9 @@ def test_execute_subset_with_overlap(mock_config, graph2subset):
 
     # execute the first two subgraphs (subgraph3 is dependent on subgraph1)
     for subgraph_target, subgraph in subgraphs.items():
+        call_counts = {
+            node: subgraph.nodes[node]["call"][0].call_count for node in subgraph.nodes
+        }
         # execute subgraph
         _ = ExecuteGraph(subgraph, scheduler="single-threaded", verbose=True)()
 
@@ -456,6 +459,8 @@ def test_execute_subset_with_overlap(mock_config, graph2subset):
                 dependent_nodes.update(nodes)
         for node in subgraph.nodes:
             if node in dependent_nodes:
-                assert not subgraph.nodes[node]["call"][0].called
+                assert subgraph.nodes[node]["call"][0].call_count == call_counts[node]
             else:
-                assert subgraph.nodes[node]["call"][0].called
+                assert (
+                    subgraph.nodes[node]["call"][0].call_count == call_counts[node] + 1
+                )
