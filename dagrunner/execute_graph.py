@@ -450,7 +450,7 @@ class ExecuteGraph:
             exec_graph[key] = (apply, executor, args, properties | {"node_id": node_id})
 
         if bool(CONFIG["dagrunner_cache"].get("enabled", False)):
-            _handle_clobber(exec_graph, verbose=verbose)
+            _handle_clobber(exec_graph, check_timestamp=True, verbose=verbose)
         return exec_graph
 
     def visualise(self, **kwargs):

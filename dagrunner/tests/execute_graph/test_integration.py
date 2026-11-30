@@ -444,11 +444,8 @@ def test_execute_subset_with_overlap(mock_config, graph2subset):
         call_counts = {
             node: subgraph.nodes[node]["call"][0].call_count for node in subgraph.nodes
         }
-        # execute subgraph
-        _ = ExecuteGraph(subgraph, scheduler="single-threaded", verbose=True)()
-
-        # # let's verify whether any nodes need to be clobbered before proceeding
-        # clobber_graph = _handle_clobber(subgraph.copy())
+        exe_graph = ExecuteGraph(subgraph, scheduler="single-threaded", verbose=True)
+        _ = exe_graph()
 
         # get set of nodes that are executed by dependent other subgraphs and
         # configure them to cache their results when executed in subsequent subgraphs

@@ -9,9 +9,15 @@ from dask.core import get_deps
 from dagrunner.utils._cache import _PickleCache
 
 
-def _handle_clobber(dask_graph, verbose=False):
+def _handle_clobber(dask_graph, check_timestamp=False, verbose=False):
     """
     Skip commands (nodes) in the graph.
+
+    Args:
+    - `dask_graph`: The Dask graph representing the tasks and their dependencies.
+    - `check_timestamp`: If True, an existing output is only reused when none of its
+      inputs' outputs are newer.  If False, the existence of the output is sufficient.
+    - `verbose`: Boolean flag indicating whether to print verbose output.
 
     This function is described by the following pseudo-code::
 
@@ -20,7 +26,8 @@ def _handle_clobber(dask_graph, verbose=False):
           # termination node.
           for node in branch:
             if ((output of this node (command) already exists) AND
-                   (input sources have modified timestamp older than output)):
+                   (check_timestamp is False OR
+                    input sources have modified timestamp older than output)):
                 skip node
             else:
                 do not skip
@@ -55,21 +62,22 @@ def _handle_clobber(dask_graph, verbose=False):
             mark_recursively_false(node)
             return
 
-        # If target exists and inputs are older, then mark as skip.
+        # If target exists (and inputs are older when checking timestamps), then
+        # mark as skip.
         node_id = get_node_id(node)
         node_path = _PickleCache(node_id).cache_filepath
         if os.path.isfile(node_path):
             skip_key = True
-            out_modtime = os.path.getmtime(node_path)
-            args = get_node_args_id(node)
-            for arg in args:
-                arg_path = _PickleCache(arg).cache_filepath
-                if (
-                    os.path.isfile(arg_path)
-                    and os.path.getmtime(arg_path) > out_modtime
-                ):
-                    skip_key = False
-                    break
+            if check_timestamp:
+                out_modtime = os.path.getmtime(node_path)
+                for arg in get_node_args_id(node):
+                    arg_path = _PickleCache(arg).cache_filepath
+                    if (
+                        os.path.isfile(arg_path)
+                        and os.path.getmtime(arg_path) > out_modtime
+                    ):
+                        skip_key = False
+                        break
             if skip_key:
                 # Skip node
                 mark_removal[node] = True
