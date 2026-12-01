@@ -266,7 +266,8 @@ def mock_config(tmp_path):
             ],
             ["src1", "src2", "g", "h"],  # files that exist
             None,  # timestamp of files that exist (None==timestamp doesn't matter)
-            ["a", "b", "c", "d", "e", "f"],  # target graph nodes (filtered)
+            # target graph nodes (filtered), including cached inputs of those that run
+            ["a", "b", "c", "d", "e", "f", "h", "src1"],
         ],
         # Cache utilisation from basic graph with timestamp.
         #
@@ -306,7 +307,8 @@ def mock_config(tmp_path):
             ],  # edges
             ["c", "bb", "src2", "aa", "src1", "b", "a", "e", "f"],  # files that exist
             [103, 100, 101, 98, 97, 102, 99, 90, 104],  # file modified time
-            ["bb", "c", "d", "e", "f", "g"],  # target graph nodes (filtered)
+            # target graph nodes (filtered), including cached inputs of those that run
+            ["aa", "b", "bb", "c", "d", "e", "f", "g", "src1", "src2"],
         ],
     ],
 )
