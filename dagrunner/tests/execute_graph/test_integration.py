@@ -231,7 +231,14 @@ def test_override_node_property_with_setting(graph_input, capsys):
 def mock_config(tmp_path):
     DummyConfig = GlobalConfiguration._INI_PARAMETERS.copy()
     DummyConfig.update(
-        {"dagrunner_cache": {"enabled": True, "cache_dir": str(tmp_path)}}
+        {
+            "dagrunner_cache": {
+                "enabled": True,
+                "cache_dir": str(tmp_path),
+                "check_timestamp": True,
+                "reverse_order": False,
+            }
+        }
     )
     patch_config1 = mock.patch("dagrunner.execute_graph.CONFIG", new=DummyConfig)
     patch_config2 = mock.patch("dagrunner.utils._cache.CONFIG", new=DummyConfig)
@@ -367,6 +374,27 @@ class NodeL:
 
 
 @pytest.fixture
+def mock_config_rev_no_stamp(tmp_path):
+    """No timestamp checking and reverse order enabled for cache."""
+    DummyConfig = GlobalConfiguration._INI_PARAMETERS.copy()
+    DummyConfig.update(
+        {
+            "dagrunner_cache": {
+                "enabled": True,
+                "cache_dir": str(tmp_path),
+                "check_timestamp": False,
+                "reverse_order": True,
+            }
+        }
+    )
+    patch_config1 = mock.patch("dagrunner.execute_graph.CONFIG", new=DummyConfig)
+    patch_config2 = mock.patch("dagrunner.utils._cache.CONFIG", new=DummyConfig)
+
+    with patch_config1 as p1, patch_config2 as p2:
+        yield (p1, p2)
+
+
+@pytest.fixture
 def graph2subset():
     """
     A1 -> B1 -> C1
@@ -410,7 +438,7 @@ def graph2subset():
     return graph
 
 
-def test_execute_subset_with_overlap(mock_config, graph2subset):
+def test_execute_subset_with_overlap(mock_config_rev_no_stamp, graph2subset):
     """
     Test execution of a subset of the graph with overlapping dependencies.
     Those that we specifically configure to cache their results should not be
@@ -449,15 +477,16 @@ def test_execute_subset_with_overlap(mock_config, graph2subset):
         exe_graph = ExecuteGraph(subgraph, scheduler="single-threaded", verbose=True)
         _ = exe_graph()
 
-        # get set of nodes that are executed by dependent other subgraphs and
-        # configure them to cache their results when executed in subsequent subgraphs
-        dependent_nodes = set()
-        if decouple_lookup[subgraph_target]:
-            # flattened set of nodes that are dependent on this subgraph
-            for nodes in decouple_lookup[subgraph_target].values():
-                dependent_nodes.update(nodes)
+        # Boundary nodes supplied by other subgraphs are loaded from cache, not
+        # executed. With reverse order, their ancestors are dropped from the
+        # graph and so are not executed either.
+        reused = set()
+        for nodes in (decouple_lookup[subgraph_target] or {}).values():
+            for node in nodes:
+                reused.add(node)
+                reused.update(nx.ancestors(subgraph, node))
         for node in subgraph.nodes:
-            if node in dependent_nodes:
+            if node in reused:
                 assert subgraph.nodes[node]["call"][0].call_count == call_counts[node]
             else:
                 assert (

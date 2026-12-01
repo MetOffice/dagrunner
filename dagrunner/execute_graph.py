@@ -449,8 +449,16 @@ class ExecuteGraph:
             args = [tokenize(arg) for arg in self._nxgraph.predecessors(node_id)]
             exec_graph[key] = (apply, executor, args, properties | {"node_id": node_id})
 
-        if bool(CONFIG["dagrunner_cache"].get("enabled", False)):
-            _handle_clobber(exec_graph, check_timestamp=True, verbose=verbose)
+        cache_config = CONFIG["dagrunner_cache"]
+        if bool(cache_config.get("enabled", False)):
+            check_timestamp = bool(cache_config.get("check_timestamp", False))
+            reverse_order = bool(cache_config.get("reverse_order", True))
+            _handle_clobber(
+                exec_graph,
+                check_timestamp=check_timestamp,
+                reverse_order=reverse_order,
+                verbose=verbose,
+            )
         return exec_graph
 
     def visualise(self, **kwargs):

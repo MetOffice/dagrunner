@@ -59,6 +59,14 @@ class GlobalConfiguration(object, metaclass=Singleton):
         # Valid values are True or False (default is True, but currently only applicable for the 'multiprocessing' scheduler).
         checkpoint_on_failure
 
+        # Check timestamps of cached results to determine if they are still valid.
+        # Should be set to True or False (default is False).
+        check_timestamp
+
+        # Reverse the order of processing cached nodes.
+        # Should be set to True or False (default is True).
+        reverse_order
+
         # Directory for cached results (default is $TMPDIR).
         # It is suggested that you configure the cache directory so that you manage the lifecycle of cached results and ensure proper isolation.
         cache_dir
