@@ -438,17 +438,26 @@ def graph2subset():
     return graph
 
 
+def _call_count(graph, node):
+    return graph.nodes[node]["call"][0].call_count
+
+
+def _reused_nodes(subgraph, boundary_nodes):
+    """Boundary nodes are loaded from cache; with reverse order their ancestors
+    are dropped from the graph, so neither is executed."""
+    reused = set(boundary_nodes)
+    for node in boundary_nodes:
+        reused.update(nx.ancestors(subgraph, node))
+    return reused
+
+
 def test_execute_subset_with_overlap(mock_config_rev_no_stamp, graph2subset):
     """
     Test execution of a subset of the graph with overlapping dependencies.
     Those that we specifically configure to cache their results should not be
     re-executed when executing subsequent subgraphs.
     """
-
-    # add a mock callable to node "call" attribute so we can track how many
-    # times a node is executed, thereby deduce proper functioning of cache
-    import unittest.mock as mock
-
+    # Track how many times each node is executed to deduce proper cache use.
     for node in graph2subset.nodes:
         graph2subset.nodes[node]["call"] = (mock.Mock(return_value=node),)
 
@@ -456,39 +465,21 @@ def test_execute_subset_with_overlap(mock_config_rev_no_stamp, graph2subset):
         graph2subset, decouple_properties="l"
     )
 
-    # set cache_result=True on nodes that decouple_lookup identify as being what
-    # links the subgraphs together
-    for subgraph_target, subgraph_dependents in decouple_lookup.items():
-        if subgraph_dependents:
-            for (
-                dependent_subgraph_target,
-                dependent_subgraph_nodes,
-            ) in subgraph_dependents.items():
-                for node in dependent_subgraph_nodes:
-                    subgraphs[dependent_subgraph_target].nodes[node]["cache_result"] = (
-                        True
-                    )
+    # Nodes that link subgraphs together must cache their results.
+    for supplier_target, boundary_by_supplier in decouple_lookup.items():
+        for supplier, boundary_nodes in (boundary_by_supplier or {}).items():
+            for node in boundary_nodes:
+                subgraphs[supplier].nodes[node]["cache_result"] = True
 
-    # execute the first two subgraphs (subgraph3 is dependent on subgraph1)
-    for subgraph_target, subgraph in subgraphs.items():
-        call_counts = {
-            node: subgraph.nodes[node]["call"][0].call_count for node in subgraph.nodes
+    for target, subgraph in subgraphs.items():
+        before = {node: _call_count(subgraph, node) for node in subgraph.nodes}
+
+        ExecuteGraph(subgraph, scheduler="single-threaded", verbose=True)()
+
+        boundary_nodes = {
+            node for nodes in (decouple_lookup[target] or {}).values() for node in nodes
         }
-        exe_graph = ExecuteGraph(subgraph, scheduler="single-threaded", verbose=True)
-        _ = exe_graph()
-
-        # Boundary nodes supplied by other subgraphs are loaded from cache, not
-        # executed. With reverse order, their ancestors are dropped from the
-        # graph and so are not executed either.
-        reused = set()
-        for nodes in (decouple_lookup[subgraph_target] or {}).values():
-            for node in nodes:
-                reused.add(node)
-                reused.update(nx.ancestors(subgraph, node))
+        reused = _reused_nodes(subgraph, boundary_nodes)
         for node in subgraph.nodes:
-            if node in reused:
-                assert subgraph.nodes[node]["call"][0].call_count == call_counts[node]
-            else:
-                assert (
-                    subgraph.nodes[node]["call"][0].call_count == call_counts[node] + 1
-                )
+            expected = before[node] + (0 if node in reused else 1)
+            assert _call_count(subgraph, node) == expected, node
