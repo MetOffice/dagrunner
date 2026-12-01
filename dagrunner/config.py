@@ -37,7 +37,6 @@ class GlobalConfiguration(object, metaclass=Singleton):
     The following represents a description of the runtime configuration
     options::
 
-        # Graph visualisation
         [dagrunner_visualisation]
         enabled
         title
@@ -47,26 +46,47 @@ class GlobalConfiguration(object, metaclass=Singleton):
         group_by
         label_by
 
-        [dagrunner_runtime]
-        # cache disable/enable: None/False/True.
-        # None implies enabled only if cache_dir is set.
-        cache_enabled
-        # if not specified and cache enabled, uses temp directory 'dagrunner_cache'
-        # in temp folder
+
+        [dagrunner_cache]
+        # Enabled flag for caching, should be set to True or False (default is False).
+        enabled
+
+        # Cache all node execution, useful for debugging.
+        # Should be set to True or False (default is False).
+        cache_all_nodes
+
+        # Record graph execution state in the case of failure to allow resuming
+        # Valid values are True or False (default is True, but currently only applicable for the 'multiprocessing' scheduler).
+        checkpoint_on_failure
+
+        # Check timestamps of cached results to determine if they are still valid.
+        # Should be set to True or False (default is False).
+        check_timestamp
+
+        # Reverse the order of processing cached nodes.
+        # Should be set to True or False (default is True).
+        reverse_order
+
+        # Directory for cached results (default is $TMPDIR).
+        # It is suggested that you configure the cache directory so that you manage the lifecycle of cached results and ensure proper isolation.
         cache_dir
 
-        # Logging
+
         [dagrunner_logging]
+
         # Enabled flag for logging, should be set to True or False (default is False).
         enabled
+
         # Hostname of the logging server (default is 'localhost').
         host
+
         # Port number of the logging server (default is 9020).
         port
+
         # Name of the logger to attach the socket handler to (root if not specified).
         name
 
-    """
+    """  # noqa: E501
 
     # Variables defaults should not be defined.  We need to distinguish between
     # specified vs unspecified by the user.
@@ -87,7 +107,12 @@ class GlobalConfiguration(object, metaclass=Singleton):
             "group_by": None,
             "label_by": None,
         },
-        "dagrunner_runtime": {"cache_enabled": None, "cache_dir": None},
+        "dagrunner_cache": {
+            "enabled": None,
+            "cache_all_nodes": None,
+            "checkpoint_on_failure": None,
+            "cache_dir": None,
+        },
     }
 
     def __init__(self):

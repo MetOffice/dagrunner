@@ -16,6 +16,7 @@ from dagrunner.events import SKIP_EVENT
 from dagrunner.execute_graph import ExecuteGraph
 from dagrunner.plugin_framework import Input, Plugin, SaveJson
 from dagrunner.utils._cache import _PickleCache
+from dagrunner.utils.networkx import partition_graph_by_target
 
 HOUR = 3600
 MINUTE = 60
@@ -57,13 +58,13 @@ class Node:
 
 
 @pytest.fixture()
-def graph(tmp_path_factory):
+def graph(tmp_path):
     leadtimes = tuple(range(0, HOUR * 2, HOUR))
 
     SETTINGS = {}
     EDGES = []
     output_files = []
-    tmp_dir = tmp_path_factory.mktemp("dagrunner_test")
+    tmp_dir = tmp_path
 
     for leadtime in leadtimes:
         # node1 -> node2
@@ -227,10 +228,17 @@ def test_override_node_property_with_setting(graph_input, capsys):
 
 
 @pytest.fixture
-def mock_config():
+def mock_config(tmp_path):
     DummyConfig = GlobalConfiguration._INI_PARAMETERS.copy()
     DummyConfig.update(
-        {"dagrunner_runtime": {"cache_enabled": True, "cache_dir": "/dummy_path"}}
+        {
+            "dagrunner_cache": {
+                "enabled": True,
+                "cache_dir": str(tmp_path),
+                "check_timestamp": True,
+                "reverse_order": False,
+            }
+        }
     )
     patch_config1 = mock.patch("dagrunner.execute_graph.CONFIG", new=DummyConfig)
     patch_config2 = mock.patch("dagrunner.utils._cache.CONFIG", new=DummyConfig)
@@ -265,7 +273,8 @@ def mock_config():
             ],
             ["src1", "src2", "g", "h"],  # files that exist
             None,  # timestamp of files that exist (None==timestamp doesn't matter)
-            ["a", "b", "c", "d", "e", "f"],  # target graph nodes (filtered)
+            # target graph nodes (filtered), including cached inputs of those that run
+            ["a", "b", "c", "d", "e", "f", "h", "src1"],
         ],
         # Cache utilisation from basic graph with timestamp.
         #
@@ -305,7 +314,8 @@ def mock_config():
             ],  # edges
             ["c", "bb", "src2", "aa", "src1", "b", "a", "e", "f"],  # files that exist
             [103, 100, 101, 98, 97, 102, 99, 90, 104],  # file modified time
-            ["bb", "c", "d", "e", "f", "g"],  # target graph nodes (filtered)
+            # target graph nodes (filtered), including cached inputs of those that run
+            ["aa", "b", "bb", "c", "d", "e", "f", "g", "src1", "src2"],
         ],
     ],
 )
@@ -314,7 +324,8 @@ def test_cache_uitilisation_all(mock_config, edges, exists, mtime, expected_run_
     Cache utilisation
 
     Demonstrating that nodes are correctly skipped when their output cache files exist
-    and whether their inputs timestamps are older.
+    and whether their inputs timestamps are older.  Also ensure that the graph is
+    correctly filtered to remove the skipped nodes and their ancestors.
     """
 
     nodes = [
@@ -350,3 +361,125 @@ def test_cache_uitilisation_all(mock_config, edges, exists, mtime, expected_run_
         )
         == expected_run_nodes
     )
+
+
+@dataclass(order=True, eq=True, frozen=True)
+class NodeL:
+    d: str = None  # noqa: E740
+    l: int = None  # noqa: E741
+    s: int = None  # noqa: E741
+
+    def __str__(self):
+        return f"D:{self.d}_L:{self.l}_S:{self.s}"
+
+
+@pytest.fixture
+def mock_config_rev_no_stamp(tmp_path):
+    """No timestamp checking and reverse order enabled for cache."""
+    DummyConfig = GlobalConfiguration._INI_PARAMETERS.copy()
+    DummyConfig.update(
+        {
+            "dagrunner_cache": {
+                "enabled": True,
+                "cache_dir": str(tmp_path),
+                "check_timestamp": False,
+                "reverse_order": True,
+            }
+        }
+    )
+    patch_config1 = mock.patch("dagrunner.execute_graph.CONFIG", new=DummyConfig)
+    patch_config2 = mock.patch("dagrunner.utils._cache.CONFIG", new=DummyConfig)
+
+    with patch_config1 as p1, patch_config2 as p2:
+        yield (p1, p2)
+
+
+@pytest.fixture
+def graph2subset():
+    """
+    A1 -> B1 -> C1
+
+    A2 -> B2 -> C2
+
+    B1 -> E2
+    B2 -> E2
+    D2 -> E2 -> F2
+
+    """
+
+    graph = nx.DiGraph()
+    # A1 -> B1 -> C1
+    a1 = NodeL("a", 1, 1)
+    b1 = NodeL("a", 1, 2)
+    c1 = NodeL("a", 1, 3)
+    graph.add_edge(a1, b1)
+    graph.add_edge(b1, c1)
+
+    # A2 -> B2 -> C2
+    a2 = NodeL("a", 2, 1)
+    b2 = NodeL("a", 2, 2)
+    c2 = NodeL("a", 2, 3)
+    graph.add_edge(a2, b2)
+    graph.add_edge(b2, c2)
+
+    # D2 -> E2 -> F2
+    d2 = NodeL("d", 2, 1)
+    e2 = NodeL("e", 2, 2)
+    f2 = NodeL("f", 2, 3)
+    graph.add_edge(d2, e2)
+    graph.add_edge(e2, f2)
+
+    # B1 -> E2
+    graph.add_edge(b1, e2)
+
+    # B2 -> E2
+    graph.add_edge(b2, e2)
+
+    return graph
+
+
+def _call_count(graph, node):
+    return graph.nodes[node]["call"][0].call_count
+
+
+def _reused_nodes(subgraph, boundary_nodes):
+    """Boundary nodes are loaded from cache; with reverse order their ancestors
+    are dropped from the graph, so neither is executed."""
+    reused = set(boundary_nodes)
+    for node in boundary_nodes:
+        reused.update(nx.ancestors(subgraph, node))
+    return reused
+
+
+def test_execute_subset_with_overlap(mock_config_rev_no_stamp, graph2subset):
+    """
+    Test execution of a subset of the graph with overlapping dependencies.
+    Those that we specifically configure to cache their results should not be
+    re-executed when executing subsequent subgraphs.
+    """
+    # Track how many times each node is executed to deduce proper cache use.
+    for node in graph2subset.nodes:
+        graph2subset.nodes[node]["call"] = (mock.Mock(return_value=node),)
+
+    subgraphs, decouple_lookup = partition_graph_by_target(
+        graph2subset, decouple_properties="l"
+    )
+
+    # Nodes that link subgraphs together must cache their results.
+    for supplier_target, boundary_by_supplier in decouple_lookup.items():
+        for supplier, boundary_nodes in (boundary_by_supplier or {}).items():
+            for node in boundary_nodes:
+                subgraphs[supplier].nodes[node]["cache_result"] = True
+
+    for target, subgraph in subgraphs.items():
+        before = {node: _call_count(subgraph, node) for node in subgraph.nodes}
+
+        ExecuteGraph(subgraph, scheduler="single-threaded", verbose=True)()
+
+        boundary_nodes = {
+            node for nodes in (decouple_lookup[target] or {}).values() for node in nodes
+        }
+        reused = _reused_nodes(subgraph, boundary_nodes)
+        for node in subgraph.nodes:
+            expected = before[node] + (0 if node in reused else 1)
+            assert _call_count(subgraph, node) == expected, node

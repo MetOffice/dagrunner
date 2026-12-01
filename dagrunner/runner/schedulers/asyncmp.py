@@ -9,6 +9,10 @@ from typing import Any, Iterable
 
 from dask.core import get_deps
 
+from dagrunner.config import CONFIG
+
+from ...utils import _cache as cache
+
 
 def _insert_results(args: Any, result_lookup: dict):
     """Insert results into arguments by using the provided lookup"""
@@ -182,3 +186,14 @@ class AsyncMP:
         self._pool.close()
         # Wait for the worker processes to exit.
         self._pool.join()
+
+        cache_config = CONFIG["dagrunner_cache"]
+        cache_checkpoint = bool(
+            cache_config.get("enabled", False)
+        ) and cache_config.get("checkpoint_on_failure", None)
+
+        if self._failures_found and cache_checkpoint:
+            # dumpy all results we have to disk so as to support execution retry
+            for node_id, result in self._results.items():
+                cache_obj = cache._PickleCache(node_id)
+                cache_obj.dump(result)
