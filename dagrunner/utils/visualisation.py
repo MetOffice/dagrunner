@@ -21,7 +21,7 @@ from . import as_iterable, in_notebook
 if os.environ.get("PYTEST_VERSION") is not None:
     WEBCOMPONENT_PATH = "../../../visual/mermaid-table-standard.js"
 else:
-    _version = "0.3.1"
+    _version = "0.4.0"
     WEBCOMPONENT_PATH = f"https://cdn.jsdelivr.net/gh/MetOffice/dagrunner@{_version}/visual/mermaid-table-standard.js"
 
 
